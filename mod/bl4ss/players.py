@@ -74,6 +74,17 @@ def second_gamepad_connected() -> bool:
     return False
 
 
+_key_structs: dict[str, object] = {}
+
+
+def key_down(controller: UObject, key: str) -> bool:
+    """Whether a key or pad button (an Unreal key name, e.g. "F9", "Gamepad_Special_Left") is held for this player."""
+    struct = _key_structs.get(key)
+    if struct is None:
+        struct = _key_structs[key] = unrealsdk.make_struct("Key", KeyName=key)
+    return bool(controller.IsInputKeyDown(struct))
+
+
 def add_p2() -> bool:
     pcs = controllers()
     if not pcs or any(lp.ControllerId == P2_CONTROLLER_ID for lp in local_players()):

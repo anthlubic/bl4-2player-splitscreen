@@ -16,21 +16,17 @@ Copy `bl4ss.sdkmod` into the game's `sdk_mods` folder, launch, and make sure the
 
 ## Playing
 
-1. On the main menu, Player 2 is added automatically when a second controller is connected
-   (turn this off with the **Auto-join Player 2** option). To add or remove Player 2 by hand on the main menu, use
-   **F7**, the console command `bl4ss_p2`, or the button on the mod's page in the `mods` menu.
+1. On the main menu, Player 2 joins by itself as soon as a second controller is on. **F9** adds or removes Player 2
+   by hand (it works on the title screen), as does the button on the mod's page in the `mods` menu. Player 2 can
+   leave by holding **Share / View** on their controller for 2 seconds. Messages on screen say what happened.
 2. Player 2 comes in with its most recently played character. To pick a different one, Player 2 presses **A** →
    **Swap Player** to bring up its own menu, then **Load Vault Hunter**.
 3. Player 1 presses **Continue**. Both players arrive in the world in split-screen.
-4. To end split-screen, quit to the main menu and remove Player 2 (`bl4ss_p2` / the `mods` button). A Player 2
-   removed by hand isn't re-added automatically until the next launch.
 
-**Creating a new Player 2 character.** The game's Shared Progression screen only accepts the signed-in player, so:
-Player 2 picks **Create Vault Hunter** → Yes → difficulty. On the **Shared Progression** screen press **F8** (or console `bl4ss_swap`), then
-choose On/Off and the class **with keyboard/mouse or the first controller** (they drive Player 2's menu while
-swapped; the mouse cursor may be hidden — use the first controller). **Control returns to normal by itself as soon
-as the class is picked**; then Player 2 presses **B** back to its menu. (Press **F8** again only to cancel before
-picking a class.) The new character is saved once you're in the world.
+**Creating a new Player 2 character.** Player 2 picks **Create Vault Hunter** → Yes → difficulty, then Shared
+Progression On/Off and a class, all on their own controller. The class screen doesn't close by itself: the Vault
+Hunter fading out and back in means the pick worked, and a message confirms it. Player 2 presses **B** to go back.
+The new character is saved once you're in the world.
 
 **DLC Vault Hunters.** Player 2 can pick C4SH or Loveless if the account running the game owns them: DLC ownership
 is per player and Player 2 has no account of its own, so the mod gives Player 2 Player 1's DLC.
@@ -39,8 +35,6 @@ Player 2's characters are saved separately, under `Saved\SaveGames\Profiles\clie
 
 ## Known issues
 
-- Hotkeys (F7/F8) may not register while the title menu has keyboard focus. The console commands and the
-  `mods` menu buttons always work.
 - **Leave Split Screen** in Player 2's pause menu does nothing (see Troubleshooting).
 - Player 2 spawns on top of Player 1 on arrival. Walk apart.
 - The first time Player 2 opens a menu in the world, the two players' controls are swapped for a single frame (see
@@ -72,9 +66,14 @@ Player 2's characters are saved separately, under `Saved\SaveGames\Profiles\clie
 ## How it works
 
 - **Player 2** is created with the game's own `GameplayStatics.CreatePlayer`.
-- **Shared Progression** only accepts the signed-in platform user, so F8 swaps the two players' platform users
-  (and with them, which input devices drive which player) until the class pick moves Player 2 to its menu station, or
-  F8 is pressed again. Swapping only for the instant of Player 2's click was tried and crashed the game.
+- **Login check**: the game's "is this local player logged in?" function only answers for local user 0, so Player 2
+  was always "not logged in": its new character never loaded into the world. The mod removes that one jump (2 bytes,
+  found by signature, restored when the mod is disabled), so Player 2 gets Player 1's answer while keeping its own
+  account slot and save folder.
+- **Shared Progression** holds Player 2's choice until Player 2 is the signed-in platform user. After each click on
+  Player 2's new-game screen, the mod makes Player 2 the signed-in user for 0.35 s (the engine moves Player 1 over
+  meanwhile), then puts both back. The upstream mod noted that swapping for a single frame crashed the game; a swap
+  kept through the class pick broke the new character, so the swap never outlives the click.
 - **Arrival**: a local split-screen player has no online ID, so the game never marks it "client ready" and its
   arrival waits forever. The mod calls the game's ready setter for Player 2 when it travels. The setter is found by a
   code signature (cross-checked against a second function that reads the same flag); on build 25234898 only, a known

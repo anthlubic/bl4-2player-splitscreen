@@ -1,0 +1,11 @@
+[project]
+name = "bl4ss_dev"
+version = "0.1.0"
+description = "Development bridge for BL4 split-screen: runs a local script file inside the game. Never shipped."
+authors = [{ name = "Whitepaw Studios" }]
+requires-python = ">=3.13"
+
+[tool.sdkmod]
+name = "BL4SS Dev Bridge"
+supported_games = ["BL4"]
+coop_support = "ClientSide"

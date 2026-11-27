@@ -2,7 +2,24 @@
 
 ![BL4 2-Player Split-Screen Unlocked](docs/banner.png)
 
-**Version 0.9.1.** **Two-player local split-screen for Borderlands 4 on PC — one keyboard/mouse or controller for Player 1, a second
+> **This is a fork of [TitanNav's mod](https://github.com/TitanNav/bl4-2player-splitscreen)** by Whitepaw Studios.
+> What it changes, in practice:
+>
+> - **A new Player 2 character just works.** No control swap, no console. The game's login check only answered for
+>   Player 1; the mod now lets it answer for Player 2 too, so Player 2's new character is accepted, loads into the
+>   world and is saved in Player 2's own folder. The Shared Progression screen is handled automatically.
+> - **No console needed.** Player 2 joins by itself as soon as a second controller is on (checked every second, not
+>   only when the menu opens). **F9** adds or removes Player 2 and works on the title screen; Player 2 can leave by
+>   holding **Share / View** on their controller for 2 seconds.
+> - **Everything the mod does, or can't do, shows on screen**, with what to do next.
+> - **The mod switches itself on** the first time it's installed.
+> - **Linux / Steam Deck:** works under Proton. Enable Steam Input for Borderlands 4 (Properties → Controller), or
+>   the game won't see the second controller, and set the launch option
+>   `WINEDLLOVERRIDES="dsound=n,b" %command%` for the mod manager.
+>
+> Tested on Steam build 26007962 (Linux, Proton Experimental, two PS4 controllers).
+
+**Version 0.10.0 (fork of 0.9.1).** **Two-player local split-screen for Borderlands 4 on PC: one keyboard/mouse or controller for Player 1, a second
 controller for Player 2, one screen.**
 
 This is fully functional based on testing so far, but my testing has been somewhat limited. It has only been tested
@@ -46,7 +63,6 @@ testing so far.
   from the SDK's official site: https://bl-sdk.github.io/oak2-mod-db/. It brings everything the mod depends on:
   - the SDK itself (`unrealsdk`, `pyunrealsdk`) and its own embedded Python, so no separate Python install is needed
   - `mods_base` (the mod framework: options, hooks, console commands)
-  - `keybinds` (the F7/F8 hotkeys)
   - `console_mod_menu` (the `mods` console menu used to configure this mod)
 
   Tested with unrealsdk 3.2.0, pyunrealsdk 1.10.0 and mod manager 0.3.
@@ -103,24 +119,17 @@ settings are kept.
 To end split-screen: quit to the main menu and type `bl4ss_p2` (or use the mod menu button). A Player 2 removed by
 hand isn't re-added automatically until you relaunch the game.
 
-## Creating a new Player 2 character (one-time setup)
-
-**Fair warning: this part is awkward, and I know it.** The game's Shared Progression screen only accepts input
-from the "signed-in" player, which on PC is always Player 1. So for a moment, Player 1's controls have to drive
-Player 2's menu. You only do this once per new Player 2 character; after that, Player 2 just loads it.
+## Creating a new Player 2 character
 
 1. On the main menu with Player 2 added, controller 2 presses **A** on Player 2's party entry → **Swap Player**.
 2. In Player 2's menu choose **Create Vault Hunter** (or **Load Vault Hunter → X Create New**) → **Yes** → pick a
    difficulty.
-3. On the **Shared Progression** screen, **swap control**: open the console (`~`) and type `bl4ss_swap`, or use the
-   **Swap control for P2 character creation** button in the mod menu. (The F8 hotkey does the same, but hotkeys
-   often don't register on the main menu.)
-4. Now **use controller 1** to choose Shared Progression On/Off and **pick Player 2's class**. The mouse cursor may
-   be hidden while control is swapped, which is why the first controller is needed here.
-5. **Control swaps back by itself** the moment the class is picked. (If you swapped by mistake, run `bl4ss_swap`
-   again before picking a class to cancel.)
-6. Controller 2 presses **B** to back out to Player 2's menu, then Player 1 selects **Continue**.
-7. The new character is saved once you're in the world.
+3. On the **Shared Progression** screen, controller 2 picks On or Off as usual. (The game only takes that choice
+   from the signed-in player, so for a split second after each click there, Player 2 is the signed-in player. You
+   can turn this off with the **Shared Progression assist** option.)
+4. Controller 2 picks the class. The class screen doesn't close by itself: the Vault Hunter fading out and back in
+   means the pick worked, and an on-screen message confirms it. Controller 2 presses **B** to go back.
+5. Player 1 selects **Continue**. The new character is saved once you're in the world.
 
 ### Player 2 starts at level 1, without an action skill
 
@@ -153,15 +162,13 @@ read as menu choices.)
 | Entry | What it does |
 |---|---|
 | **Enable / Disable** | Turns the whole mod on or off. It is enabled by default. |
-| **Auto-join Player 2** (On/Off, default On) | When On, Player 2 is added whenever the main menu opens with one player and a second controller connected. Turn it Off if you want to add Player 2 yourself. |
-| **Add / Remove Player 2** (button) | Main menu only. Adds Player 2 if there isn't one, removes Player 2 if there is. Same as console `bl4ss_p2` and hotkey F7. |
-| **Swap control for P2 character creation** (button) | Main menu only, with Player 2 present. Gives Player 1's keyboard/mouse and controller 1 control of Player 2's menu until a class is picked; press again to cancel. Same as console `bl4ss_swap` and hotkey F8. |
-| **Keybinds: Add / Remove Player 2 (F7), Swap control (F8)** | Rebind the two hotkeys. Note: hotkeys often don't register on the main menu itself; the console commands and buttons always work. |
+| **Auto-join Player 2** (On/Off, default On) | When On, Player 2 is added on the main menu as soon as a second controller is connected (checked every second). Turn it Off if you want to add Player 2 yourself. |
+| **Shared Progression assist** (On/Off, default On) | Makes Player 2 the signed-in player for a split second after each click on Player 2's new-game screen, so the Shared Progression choice is accepted. |
+| **Add / Remove Player 2** (button) | Main menu only. Adds Player 2 if there isn't one, removes Player 2 if there is. Same as **F9** and console `bl4ss_p2`. |
 
 Console commands (type in the `~` console, outside the mod menu):
 
 - `bl4ss_p2`: add or remove Player 2 (main menu).
-- `bl4ss_swap`: swap control for Player 2's character creation, or cancel the swap.
 
 ---
 
@@ -287,16 +294,12 @@ sessions with other players.
   save. Only the Badass preset triggers it.
 - **Player 2 spawns inside Player 1** when arriving in the world. Not a functional problem, just strange-looking;
   walk apart.
-- **Player 2 starts at level 1 without an action skill** (see above). No skip-prologue for Player 2.
+- **Player 2 starts at level 1 without an action skill** (see above). Untested in this fork: with the login fix, the game offered to skip the prologue for a new Player 2 character.
 - **Leave Split Screen** in Player 2's pause menu does nothing. Quit to the main menu and use `bl4ss_p2` instead.
-- **Hotkeys (F7/F8) often don't register on the main menu.** Use the console commands or the mod menu buttons.
-- **Auto-join has occasionally not fired** even with both controllers connected. Add Player 2 by hand.
 - **Controller cursor invisible:** see Troubleshooting. Player 2's is handled automatically; Player 1's has once
   needed a mouse movement first.
 - **Player 2's first menu in the world** swaps controls for a single frame (you shouldn't notice it). If Player 1's
   menu is open at that moment, the mouse pointer may flicker.
-- **During Player 2's character creation**, the mouse cursor may be hidden while control is swapped. Use
-  controller 1.
 - **Everything beyond the first area after the prologue is untested.**
 
 ## Troubleshooting
@@ -315,8 +318,8 @@ sessions with other players.
   issues). Player 1's half is unaffected either way.
 - **Player 1 lost mouse look while Player 2's menu is open:** this should be fixed. If it happens, opening and
   closing the console (`~` twice) restores it. Please report it.
-- **Controls feel swapped** (controller 1 drives Player 2): if you used `bl4ss_swap`, run it again to cancel, or
-  pick a class to end it. Quitting to the main menu also clears it.
+- **The game doesn't see the second controller on Linux / Steam Deck:** enable Steam Input for Borderlands 4
+  (Steam → Properties → Controller → Enable Steam Input) and restart the game.
 - **An action seems to do nothing:** open the console (`~`). The mod's messages start with `[BL4SS]`, and errors
   show there (they may not appear in the SDK's log file). Include those lines in bug reports.
 - **"DLL load failed while importing keybinds" at startup:** that message comes from the SDK itself before any mod

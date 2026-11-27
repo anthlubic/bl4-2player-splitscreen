@@ -1,11 +1,13 @@
 """
-BL4 2-Player Split-Screen Unlocked — two-player local split-screen for Borderlands 4 on PC.
+BL4 2-Player Split-Screen Unlocked: two-player local split-screen for Borderlands 4 on PC.
 
 The game already ships couch co-op; on PC it never finishes setting up the second local player. This mod:
-- adds Player 2 on the main menu when a second controller is connected (or with a hotkey), so P2 can pick a save
-  from the game's own "Load Vault Hunter" menu;
-- offers a hotkey that swaps the two players' platform users while a new P2 character is created — the Shared
-  Progression screen only accepts the signed-in platform user;
+- adds Player 2 on the main menu as soon as a second controller is connected (checked every second), or with F9 or
+  the button in the mods menu, and says on screen what it did or why it couldn't;
+- lets the game's login check answer for Player 2 (see native.py), so a new Player 2 character can be created,
+  loads into the world and is saved in Player 2's own folder;
+- gets Player 2's Shared Progression choice accepted (the game holds it until Player 2 counts as the signed-in
+  player): right after Player 2 clicks on the new-game screen, Player 2 is the signed-in player for a moment;
 - gives P2 the same DLC entitlements as P1, so DLC Vault Hunters aren't padlocked for P2 (see entitlements.py);
 - marks P2 "client ready" when it travels, so it actually arrives in the world (see native.py);
 - keeps one player's menu from dropping the other half to 10% render resolution (see render.py);
@@ -19,26 +21,41 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from mods_base import BoolOption, ButtonOption, build_mod, command, hook, keybind
+from mods_base import BoolOption, ButtonOption, build_mod, command, hook
 from unrealsdk import logging
 from unrealsdk.hooks import Type
 
-from . import entitlements, native, players, render
+from . import entitlements, firston, frametick, native, notice, players, render
 
 if TYPE_CHECKING:
     from unrealsdk.unreal import BoundFunction, UObject, WrappedStruct
 
-__version__ = "0.9.1"
-__author__ = "TitanNav"
+__version__ = "0.10.0"
+__author__ = "TitanNav, Whitepaw Studios"
 
 LOG_PREFIX = "[BL4SS]"
 UI_SCRIPT = "/Game/UI/Scripts/ui_script_menu_base.ui_script_menu_base_C"
 TITLE_MENU = "def_title_menu_oak"
+NEW_GAME_MENU = "def_menu_new_game"
+P2_KEY = "F9"  # F7 is the BL4 Mod Menu's key
+LEAVE_BUTTON = "Gamepad_Special_Left"  # Share on PlayStation pads, View on Xbox pads
+LEAVE_HOLD_S = 2.0
+LEAVE_NAME = "Share / View"
+AUTO_JOIN_EVERY_S = 1.0
+SHARED_PROGRESSION_HOLD_S = 0.35  # how long Player 2 is the signed-in player after a new-game screen click
 
 auto_join = BoolOption(
     "Auto-join Player 2",
     True,
     description="Add Player 2 on the main menu whenever a second controller is connected.",
+)
+shared_progression_assist = BoolOption(
+    "Shared Progression assist",
+    True,
+    description=(
+        "When Player 2 creates a character, the game only accepts the Shared Progression choice from the signed-in"
+        " player. With this on, Player 2 counts as the signed-in player for a moment after each click on that screen."
+    ),
 )
 
 _p2_dismissed = False  # P2 was removed by hotkey or Leave Split Screen; don't auto re-add this session
@@ -87,6 +104,10 @@ def _try_auto_join(reason: str) -> None:
         if players.add_p2():
             _had_p2 = True
             entitlements.share_with_p2()
+            notice.show("Player 2 joined", [f"Player 2 leaves: hold {LEAVE_NAME} on their controller, or press {P2_KEY}"])
+        else:
+            _p2_dismissed = True  # don't retry (and re-report) every second; F9 tries again
+            notice.show("Player 2 couldn't join", [f"Press {P2_KEY} on the main menu to try again"], error=True)
 
 
 @hook("/Script/OakGame.OakPlayerController:ClientNotifyTeleporting", Type.POST)
@@ -132,6 +153,57 @@ def on_menu_open(_obj: UObject, args: WrappedStruct, _ret: Any, _func: BoundFunc
             _keep_p1_mouse_look()
     except Exception as e:  # noqa: BLE001
         logging.error(f"{LOG_PREFIX} menu-open hook: {type(e).__name__}: {e}")
+
+
+def _menu_owner(args: WrappedStruct) -> int | None:
+    for i, pc in enumerate(players.controllers()):
+        if _same(args.WorldContextObject, pc):
+            return i
+    return None
+
+
+# Shared Progression assist. Player 2's new-game screen sends its choice to the game, which holds it until Player 2
+# is the signed-in (primary) platform user. Making Player 2 primary for a moment releases it; the engine moves
+# Player 1 to Player 2's user meanwhile, and both are put back right after. Only on the main menu, only for clicks
+# on Player 2's new-game screen, never during the class pick (keeping the users swapped through the class pick
+# broke the new character).
+_sp_restore_at = 0.0
+
+
+def _sp_restore() -> None:
+    global _sp_restore_at
+    _sp_restore_at = 0.0
+    if len(players.controllers()) >= 2 and players.platform_users()[:2] != (0, 1):
+        players.set_platform_users(0, 1)
+
+
+@hook(f"{UI_SCRIPT}:ElementClicked", Type.POST)
+def on_element_clicked(_obj: UObject, args: WrappedStruct, _ret: Any, _func: BoundFunction) -> None:
+    global _sp_restore_at
+    try:
+        if not shared_progression_assist.value or _sp_restore_at or not players.on_main_menu():
+            return
+        if _widget_name(args) != NEW_GAME_MENU or _menu_owner(args) != 1:
+            return
+        players.set_platform_users(1, 0)
+        _sp_restore_at = time.monotonic() + SHARED_PROGRESSION_HOLD_S
+    except Exception as e:  # noqa: BLE001
+        logging.error(f"{LOG_PREFIX} shared progression assist: {type(e).__name__}: {e}")
+        _sp_restore()
+
+
+@hook("/Script/OakGame.OakPlayerController:ServerNotifyCharacterSelectFinished", Type.POST)
+def on_character_selected(obj: UObject, args: WrappedStruct, _ret: Any, _func: BoundFunction) -> None:
+    try:
+        if players.index_of(obj) != 1 or not args.bSelected or not players.on_main_menu():
+            return
+        _sp_restore()  # never carry a swap past the class pick
+        notice.show("Player 2's Vault Hunter is ready", [
+            "Player 2: press Circle / B to leave the class screen",
+            "Player 1: press Continue when you're both ready",
+        ])
+    except Exception as e:  # noqa: BLE001
+        logging.error(f"{LOG_PREFIX} character select hook: {type(e).__name__}: {e}")
 
 
 # Actions a few frames after a menu opens, driven by a HUD widget tick (two tick per frame).
@@ -246,57 +318,85 @@ def _end_wake(reason: str) -> None:
         logging.info(f"{LOG_PREFIX} Player 2 menu cursor wake {reason}")
 
 
-SWAP_DESCRIPTION = (
-    "On the main menu, while creating a new Player 2 character: use on the Shared Progression screen, then choose"
-    " On/Off and the class with keyboard/mouse or the first controller. Control returns to normal by itself once the"
-    " class is picked; use again to cancel before that."
-)
-
-
 def toggle_p2() -> None:
-    """Add Player 2 on the main menu, or remove it if present."""
+    """Add Player 2 on the main menu, or remove it if present. Says on screen what happened."""
     global _p2_dismissed, _had_p2
     try:
         if not players.on_main_menu():
-            logging.info(f"{LOG_PREFIX} Player 2 can only be added or removed on the main menu")
+            notice.show("Player 2 can only join or leave on the main menu", ["Quit to the main menu first"], error=True)
             return
         if len(players.controllers()) >= 2:
-            _swap_out("Player 2 removed")
+            _sp_restore()
             players.remove_p2()
             entitlements.reset()
             _p2_dismissed = True
             _had_p2 = False
-        elif players.add_p2():
+            notice.show("Player 2 left", [f"Press {P2_KEY} on the main menu to add Player 2 again"])
+            return
+        if not players.second_gamepad_connected():
+            notice.show("Player 2 needs a second controller", [
+                "Turn on a second controller and press a button on it",
+                "On Linux / Steam Deck: enable Steam Input for Borderlands 4",
+            ], error=True)
+            return
+        if players.add_p2():
             _p2_dismissed = False
             _had_p2 = True
             entitlements.share_with_p2()
+            notice.show("Player 2 joined", [f"Player 2 leaves: hold {LEAVE_NAME} on their controller, or press {P2_KEY}"])
+        else:
+            notice.show("Player 2 couldn't join", ["See the console (~) for [BL4SS] lines"], error=True)
     except Exception as e:  # noqa: BLE001
         logging.error(f"{LOG_PREFIX} add/remove Player 2: {type(e).__name__}: {e}")
+        notice.show("Adding or removing Player 2 failed", [f"{type(e).__name__}: {e}"], error=True)
 
 
-def toggle_creation_swap() -> None:
-    """Swap the players' platform users for P2 character creation, or cancel the swap."""
-    global _swapped
-    try:
-        if _swapped:
-            _swap_out("cancelled")
-            return
-        if not players.on_main_menu() or len(players.controllers()) < 2:
-            logging.info(f"{LOG_PREFIX} control swap needs Player 2 on the main menu")
-            return
-        players.set_platform_users(1, 0)
-        _swapped = True
-        logging.info(f"{LOG_PREFIX} control swapped: keyboard/mouse and controller 1 now drive Player 2's menu")
-    except Exception as e:  # noqa: BLE001
-        logging.error(f"{LOG_PREFIX} control swap: {type(e).__name__}: {e}")
+# The SDK's own keybinds don't fire while the title menu has the keyboard, which is exactly where Player 2 joins, so
+# keys are read from the game's input each frame instead (PlayerController.IsInputKeyDown sees keys and pad buttons on
+# every screen, menus included).
+_keys_down: set[tuple[int, str]] = set()
+_leave_held_since = 0.0
 
 
-# Three ways to trigger each action. Hotkeys don't reach the mod while the title menu has keyboard focus, so the
-# console command and the mods-menu button are the reliable routes there.
-p2_hotkey = keybind("Add / Remove Player 2", "F7", toggle_p2,
-                    description="On the main menu: add Player 2, or remove it if present.")
-swap_hotkey = keybind("Swap control for P2 character creation", "F8", toggle_creation_swap,
-                      description=SWAP_DESCRIPTION)
+def _pressed(index: int, key: str) -> bool:
+    """True on the frame a key goes down for this player."""
+    pcs = players.controllers()
+    if index >= len(pcs):
+        _keys_down.discard((index, key))
+        return False
+    down = players.key_down(pcs[index], key)
+    was = (index, key) in _keys_down
+    if down:
+        _keys_down.add((index, key))
+    else:
+        _keys_down.discard((index, key))
+    return down and not was
+
+
+@frametick.tick("bl4ss_frame")
+def _frame() -> None:
+    global _leave_held_since
+    notice.tick()
+    if _sp_restore_at and time.monotonic() >= _sp_restore_at:
+        _sp_restore()
+    if _pressed(0, P2_KEY):
+        toggle_p2()
+    # Player 2 leaves by holding Share / View on their own controller, on the main menu
+    pcs = players.controllers()
+    if len(pcs) >= 2 and players.on_main_menu() and players.key_down(pcs[1], LEAVE_BUTTON):
+        if not _leave_held_since:
+            _leave_held_since = time.monotonic()
+        elif time.monotonic() - _leave_held_since >= LEAVE_HOLD_S:
+            _leave_held_since = 0.0
+            toggle_p2()
+    else:
+        _leave_held_since = 0.0
+
+
+@frametick.tick("bl4ss_auto_join", every=AUTO_JOIN_EVERY_S)
+def _auto_join_tick() -> None:
+    if players.on_main_menu() and len(players.controllers()) == 1:
+        _try_auto_join("second controller connected")
 
 
 @command("bl4ss_p2", description="Add Player 2 on the main menu, or remove it if present.")
@@ -304,26 +404,26 @@ def p2_command(_args: argparse.Namespace) -> None:
     toggle_p2()
 
 
-@command("bl4ss_swap", description=SWAP_DESCRIPTION)
-def swap_command(_args: argparse.Namespace) -> None:
-    toggle_creation_swap()
-
-
 p2_button = ButtonOption(
     "Add / Remove Player 2",
     on_press=lambda _: toggle_p2(),
-    description="On the main menu: add Player 2, or remove it if present. (Console: bl4ss_p2, hotkey F7)",
-)
-swap_button = ButtonOption(
-    "Swap control for P2 character creation",
-    on_press=lambda _: toggle_creation_swap(),
-    description=SWAP_DESCRIPTION + " (Console: bl4ss_swap, hotkey F8)",
+    description=f"On the main menu: add Player 2, or remove it if present. (Hotkey {P2_KEY}, console: bl4ss_p2)",
 )
 
 
 def on_enable() -> None:
     try:
-        native.setter()  # scan now (a brief hitch at load), not in the middle of the first travel
+        native.setter()  # one scan (a brief hitch at load) finds both native pieces, not in the middle of a travel
+        if not native.login_patch_on():
+            notice.show("Split-screen: this game version isn't fully supported", [
+                "Player 2 can join, but a new Player 2 character may not load",
+                "Check for a mod update",
+            ], error=True)
+        if native.setter() is None:
+            notice.show("Split-screen: this game version isn't supported", [
+                "Player 2 won't be able to spawn in the world",
+                "Check for a mod update",
+            ], error=True)
         if players.on_main_menu():
             _try_auto_join("mod enabled on the main menu")
     except Exception as e:  # noqa: BLE001
@@ -332,10 +432,14 @@ def on_enable() -> None:
 
 def on_disable() -> None:
     try:
+        _sp_restore()
         _swap_out("mod disabled")
         _end_wake("cut short: mod disabled")
+        native.login_patch_off()
+        notice.remove()
     except Exception as e:  # noqa: BLE001
         logging.error(f"{LOG_PREFIX} disable: {type(e).__name__}: {e}")
 
 
-mod = build_mod(options=[auto_join, p2_button, swap_button])
+firston.ensure_on(__name__)
+mod = build_mod(options=[auto_join, shared_progression_assist, p2_button])
